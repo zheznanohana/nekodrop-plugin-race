@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! NPP v3 integration. Runs only inside the user's plugin AppContainer.
 // No sample paths, peer names, GitHub access tokens or raw engine logs enter this process.
+mod measure;
 mod poster;
 mod ui;
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
@@ -53,6 +54,9 @@ fn verify_trace(m: &V) -> Result<()> {
             )
             .into());
         }
+        if expected == "progress" && (t == 0 || n / 100_000_000 <= last.0 / 100_000_000) {
+            return Err("竞速进度采样与文件区间不符".into());
+        }
         last = (n, t);
     }
     if last.0 != SAMPLE_BYTES || m["us"] != last.1 {
@@ -86,6 +90,7 @@ struct Session {
     pair: V,
     next: Instant,
     active: V,
+    round: Option<measure::Round>,
     list: Vec<V>,
     seq: u64,
     index: usize,
@@ -111,6 +116,7 @@ impl Session {
             pair: V::Null,
             next: Instant::now(),
             active: V::Null,
+            round: None,
             list: vec![],
             seq: 0,
             index: 0,
@@ -143,6 +149,7 @@ impl Session {
     }
     fn signout(&mut self) -> Result<()> {
         self.pair = V::Null;
+        self.round = None;
         self.active = V::Null;
         self.account = V::Null;
         self.load();
@@ -234,6 +241,7 @@ impl Session {
                 return Ok("logout");
             }
             "cancel" => {
+                self.round = None;
                 self.active = V::Null;
                 self.pair = V::Null;
                 return Ok("cancel");
@@ -243,7 +251,13 @@ impl Session {
                 if m["protocol"] == "xiaomi" && m["dir"] != 1 {
                     return Err("小米扫码只支持接收，发送请选小米 Lyra".into());
                 }
-                let mut t = self.post("challenge", json!({"hash":m["hash"],"dir":m["dir"],"protocol":m["protocol"],"card":m["card"],"mode":m["mode"]}))?;
+                let mut round = measure::Round::new(m["dir"] == 1);
+                let mut t = self.post("challenge", json!({"hash":m["hash"],"dir":m["dir"],"protocol":m["protocol"],"card":m["card"],"mode":m["mode"],"roundKey":round.public()}))?;
+                if t["roundV"] != 1 {
+                    return Err("竞速服务暂不支持本轮签名，请稍后重试".into());
+                }
+                round.arm();
+                self.round = Some(round);
                 t["mode"] = m["mode"].clone();
                 t["dir"] = m["dir"].clone();
                 t["protocol"] = m["protocol"].clone();
@@ -254,6 +268,7 @@ impl Session {
             }
             "finish" if !self.active.is_null() && m["run"] == self.active["run"] => {
                 let t = self.active.take();
+                let round = self.round.take().ok_or("缺少本轮凭证，请重新测试")?;
                 if m["hash"] != t["hash"]
                     || m["dir"] != t["dir"]
                     || m["mode"] != t["mode"]
@@ -265,7 +280,8 @@ impl Session {
                     return Err("本次传输不符合计分规则".into());
                 }
                 verify_trace(m)?;
-                let proof = json!({"run":t["run"],"dir":t["dir"],"mode":t["mode"],"hash":t["hash"],"player":self.account["player"],"transfer":m["transfer"],"chain":m["chain"],"trace":m["trace"],"us":m["us"],"bytes":m["bytes"],"protocol":m["protocol"],"card":m["card"]});
+                let mut proof = json!({"run":t["run"],"dir":t["dir"],"mode":t["mode"],"hash":t["hash"],"player":self.account["player"],"transfer":m["transfer"],"chain":m["chain"],"trace":m["trace"],"us":m["us"],"bytes":m["bytes"],"protocol":m["protocol"],"card":m["card"]});
+                round.seal(&mut proof)?;
                 // Seal the measurement immediately, not when the user later chooses to publish it.
                 let signature: Signature = self.secret.sign(proof.to_string().as_bytes());
                 self.list.insert(0,json!({"proof":proof,"seal":hex::encode(signature.to_bytes()),"published":false,"shared":false}));
@@ -390,6 +406,7 @@ mod tests {
         let mut s = Session::new(dir.path().to_owned())?;
         s.account = json!({"login":"tester","player":"player"});
         s.active = json!({"run":"a".repeat(64),"dir":0,"hash":"b".repeat(64),"protocol":"localsend","card":"Intel BE211"});
+        s.round = Some(measure::Round::fixture());
         let mut message = s.active.clone();
         message["op"] = json!("finish");
         message["bytes"] = json!(1000000000);
@@ -423,6 +440,7 @@ mod tests {
         assert!(s.command(&padded).is_err());
         assert!(s.list.is_empty());
         s.active = active;
+        s.round = Some(measure::Round::fixture());
         assert_eq!(s.command(&msg)?, "finish");
         assert_eq!(s.list.len(), 1);
         Ok(())
@@ -432,6 +450,9 @@ mod tests {
         for (i, bad) in [
             (0, json!(["armed", 1, 0])),
             (2, json!(["done", 0, 0])),
+            (3, json!(["progress", 100000000, 0])),
+            (3, json!(["progress", 99999999, 6000000])),
+            (4, json!(["progress", 510000000, 6100000])),
             (4, json!(["progress", 499999999, 9000000])),
             (4, json!(["progress", 500000000, 9000000])),
             (4, json!(["progress", 700000000, 1000])),

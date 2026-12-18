@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "nekodrop-race"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "hex",
  "p256",
@@ -706,6 +706,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

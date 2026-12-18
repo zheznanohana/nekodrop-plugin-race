@@ -53,7 +53,10 @@ fn score(r: &V) -> String {
     let p = &r["proof"];
     let dir = if p["dir"] == 0 { "发送" } else { "接收" };
     let mbps = 1e9 / p["us"].as_f64().unwrap_or(1.).max(1.);
-    format!("{dir}   {mbps:.2} MB/s")
+    let peak = measure::peak(p)
+        .map(|v| format!("{v:.2}"))
+        .unwrap_or_else(|| "—".to_owned());
+    format!("{dir} · 峰值 {peak} / 平均 {mbps:.2} MB/s")
 }
 impl Session {
     pub(super) fn page(&self) -> V {
@@ -184,7 +187,7 @@ impl Session {
                             b["withProfile"] = json!("上传成绩和配置");
                             rows.push(row(
                                 "上传到竞速榜",
-                                "不勾选时只提交成绩和核验记录。",
+                                "提交成绩、轨迹与核验摘要，不附网卡计数原值。",
                                 vec![b],
                             ));
                         }
@@ -221,7 +224,7 @@ impl Session {
             card["bind"] = json!("card");
             let mut file = row(
                 "竞速文件",
-                "1 GB · 每次传输单独计时",
+                "1 GB · 开始和结束时核对网卡字节增量，只保留核对结果。",
                 vec![native("generate", "生成竞速文件")],
             );
             file["bind"] = json!("file");

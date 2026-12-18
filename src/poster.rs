@@ -102,6 +102,19 @@ pub fn write(dir: &Path, login: &str, rec: &V) -> Result<()> {
             "RECEIVE    /    1 GB"
         },
     );
+    let peak = measure::peak(proof)
+        .map(|v| format!("{v:.2}"))
+        .unwrap_or_else(|| "--".to_owned());
+    let peak_label = format!("PEAK  {peak} MB/S");
+    let peak_size = (452 / (6 * peak_label.len())).clamp(2, 4);
+    c.text(
+        1142 - 6 * peak_size * peak_label.len(),
+        191,
+        peak_size,
+        INK,
+        &peak_label,
+    );
+    c.text(940, 305, 5, INK, "AVG");
     let rate = format!("{:.2}", 1e9 / proof["us"].as_f64().ok_or("未计时")?);
     let size = (848 / (6 * rate.len())).min(22);
     c.text(58, 418 - 7 * size, size, RED, &rate);
@@ -122,7 +135,7 @@ pub fn write(dir: &Path, login: &str, rec: &V) -> Result<()> {
         3,
         PAPER,
         if published {
-            "RANKED / SINGLE"
+            "SUBMITTED / SINGLE"
         } else {
             "LOCAL ONLY"
         },
