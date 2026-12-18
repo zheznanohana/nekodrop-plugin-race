@@ -1,0 +1,26 @@
+{
+  "api": 3,
+  "id": "io.github.zheznanohana.race",
+  "kind": "integration",
+  "category": "tool",
+  "publisher": "zheznanohana",
+  "version": "1.0.0",
+  "minNekodrop": "3.4.2",
+  "name": {
+    "zh-CN": "竞速",
+    "en": "Race"
+  },
+  "description": {
+    "zh-CN": "生成 1 GB 竞速文件，测量发送和接收速度，自选是否公开成绩与调优配置。",
+    "en": "Generate a 1 GB sample, time transfers and choose what to share."
+  },
+  "homepage": "https://github.com/zheznanohana/nekodrop-plugin-race",
+  "permissions": [
+    "internet",
+    "ui-bar"
+  ],
+  "entry": {
+    "type": "exe",
+    "program": "nekodrop-race.exe"
+  }
+}

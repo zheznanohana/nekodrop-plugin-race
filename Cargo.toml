@@ -1,0 +1,21 @@
+[package]
+name = "nekodrop-race"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+serde_json = "1.0"
+sha2 = "0.10"
+rand = "0.8"
+tempfile = "3.27"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+p256 = { version = "0.13", features = ["ecdsa"] }
+hex = "0.4"
+png = "0.17"
+
+[profile.release]
+strip = true
+opt-level = "s"
+codegen-units = 1
