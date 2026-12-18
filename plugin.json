@@ -4,7 +4,7 @@
   "kind": "integration",
   "category": "tool",
   "publisher": "zheznanohana",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "minNekodrop": "3.4.4",
   "name": {
     "zh-CN": "竞速",

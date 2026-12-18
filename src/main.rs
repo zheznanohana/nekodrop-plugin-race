@@ -240,7 +240,11 @@ impl Session {
             }
             _ if self.account.is_null() => return Err("请先登录 GitHub".into()),
             "arm" if self.active.is_null() => {
-                let mut t = self.post("challenge", json!({"hash":m["hash"],"dir":m["dir"],"protocol":m["protocol"],"card":m["card"]}))?;
+                if m["protocol"] == "xiaomi" && m["dir"] != 1 {
+                    return Err("小米扫码只支持接收，发送请选小米 Lyra".into());
+                }
+                let mut t = self.post("challenge", json!({"hash":m["hash"],"dir":m["dir"],"protocol":m["protocol"],"card":m["card"],"mode":m["mode"]}))?;
+                t["mode"] = m["mode"].clone();
                 t["dir"] = m["dir"].clone();
                 t["protocol"] = m["protocol"].clone();
                 t["card"] = m["card"].clone();
@@ -252,6 +256,7 @@ impl Session {
                 let t = self.active.take();
                 if m["hash"] != t["hash"]
                     || m["dir"] != t["dir"]
+                    || m["mode"] != t["mode"]
                     || m["protocol"] != t["protocol"]
                     || m["card"] != t["card"]
                     || m["bytes"] != SAMPLE_BYTES
@@ -260,7 +265,7 @@ impl Session {
                     return Err("本次传输不符合计分规则".into());
                 }
                 verify_trace(m)?;
-                let proof = json!({"run":t["run"],"dir":t["dir"],"hash":t["hash"],"player":self.account["player"],"transfer":m["transfer"],"chain":m["chain"],"trace":m["trace"],"us":m["us"],"bytes":m["bytes"],"protocol":m["protocol"],"card":m["card"]});
+                let proof = json!({"run":t["run"],"dir":t["dir"],"mode":t["mode"],"hash":t["hash"],"player":self.account["player"],"transfer":m["transfer"],"chain":m["chain"],"trace":m["trace"],"us":m["us"],"bytes":m["bytes"],"protocol":m["protocol"],"card":m["card"]});
                 // Seal the measurement immediately, not when the user later chooses to publish it.
                 let signature: Signature = self.secret.sign(proof.to_string().as_bytes());
                 self.list.insert(0,json!({"proof":proof,"seal":hex::encode(signature.to_bytes()),"published":false,"shared":false}));
@@ -363,6 +368,23 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn qr_send_rejected_before_network_and_mode_is_sealed() -> Result<()> {
+        let (_temp, mut s, mut m) = fixture()?;
+        s.active["mode"] = json!("ondemand");
+        m["mode"] = json!("ondemand");
+        s.command(&m)?;
+        assert_eq!(s.list[0]["proof"]["mode"], "ondemand");
+        let err = s
+            .command(&json!({"op":"arm","protocol":"xiaomi","dir":0}))
+            .unwrap_err();
+        assert!(err.to_string().contains("只支持接收"));
+        let (_temp, mut s, mut m) = fixture()?;
+        s.active["mode"] = json!("ondemand");
+        m["mode"] = json!("concurrent");
+        assert!(s.command(&m).is_err());
+        Ok(())
+    }
     fn fixture() -> Result<(tempfile::TempDir, Session, V)> {
         let dir = tempfile::tempdir()?;
         let mut s = Session::new(dir.path().to_owned())?;

@@ -7,7 +7,7 @@ const PROTOCOLS: [(&str, &str); 7] = [
     ("localsend", "LocalSend"),
     ("quickshare", "Quick Share"),
     ("mta", "OPPO 互传"),
-    ("xiaomi", "小米互传"),
+    ("xiaomi", "小米扫码"),
     ("xiaomi-lyra", "小米 Lyra"),
     ("huaweishare", "华为分享"),
 ];
@@ -29,6 +29,14 @@ fn group(title: &str, rows: Vec<V>) -> V {
 }
 fn proto(v: &V) -> &'static str {
     PROTOCOLS.iter().find(|(k, _)| v == *k).map_or("—", |p| p.1)
+}
+fn transport(proof: &V) -> String {
+    let name = proto(&proof["protocol"]);
+    match proof["mode"].as_str() {
+        Some("concurrent") => format!("{name} · 同时"),
+        Some("ondemand") => format!("{name} · 按需"),
+        _ => name.to_owned(),
+    }
 }
 fn status(r: &V) -> &'static str {
     if r["removed"] == true {
@@ -118,12 +126,7 @@ impl Session {
             let mut rows = vec![];
             for (i, r) in self.list.iter().enumerate().skip(start).take(5) {
                 let p = &r["proof"];
-                let hint = format!(
-                    "{} · {} · {}",
-                    proto(&p["protocol"]),
-                    strv(p, "card"),
-                    status(r)
-                );
+                let hint = format!("{} · {} · {}", transport(p), strv(p, "card"), status(r));
                 rows.push(row(
                     &score(r),
                     &hint,
@@ -156,7 +159,7 @@ impl Session {
             if let Some(r) = self.list.get(self.index) {
                 let p = &r["proof"];
                 let mut rows = vec![
-                    json!({"kind":"metric","title":score(r),"hint":format!("{} · {} · 1 GB · 单端核验",proto(&p["protocol"]),strv(p,"card"))}),
+                    json!({"kind":"metric","title":score(r),"hint":format!("{} · {} · 1 GB · 单端核验",transport(p),strv(p,"card"))}),
                 ];
                 let published = r["published"] == true;
                 if r["removed"] != true {
@@ -235,7 +238,7 @@ impl Session {
                     json!({"kind":"grid","columns":3,"buttons":buttons}),
                     row(
                         "选择本轮使用的协议",
-                        "灰色协议可在设置中启用。发送时请选择对应协议的设备。",
+                        "小米扫码仅支持接收；小米 Lyra 支持收发。灰色协议可在设置中启用。",
                         vec![],
                     ),
                 ],
