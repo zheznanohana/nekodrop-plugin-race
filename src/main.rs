@@ -2,6 +2,7 @@
 //! NPP v3 integration. Runs only inside the user's plugin AppContainer.
 // No sample paths, peer names, GitHub access tokens or raw engine logs enter this process.
 mod poster;
+mod ui;
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
 use reqwest::blocking::Client;
 use serde_json::{Value as V, json};
@@ -89,6 +90,7 @@ struct Session {
     seq: u64,
     index: usize,
     notice: String,
+    route: &'static str,
 }
 impl Session {
     fn new(dir: PathBuf) -> Result<Self> {
@@ -113,6 +115,7 @@ impl Session {
             seq: 0,
             index: 0,
             notice: String::new(),
+            route: "home",
         };
         this.load();
         Ok(this)
@@ -132,6 +135,7 @@ impl Session {
                 .cloned()
                 .unwrap_or_default()
         };
+        self.route = "home";
         self.index = 0
     }
     fn persist(&self) -> Result<()> {
@@ -174,7 +178,7 @@ impl Session {
     fn view(&mut self, event: &str) -> io::Result<()> {
         self.seq += 1;
         let record = self.list.get(self.index).cloned().unwrap_or_default();
-        let v = json!({"event":event,"login":self.account["login"],"player":self.account["player"],
+        let v = json!({"page":self.page(),"event":event,"login":self.account["login"],"player":self.account["player"],
  "code":self.pair["code"],"active":self.active,"notice":self.notice,
  "record":record,"count":self.list.len(),"index":self.index});
         writeln!(
@@ -261,12 +265,13 @@ impl Session {
                 let signature: Signature = self.secret.sign(proof.to_string().as_bytes());
                 self.list.insert(0,json!({"proof":proof,"seal":hex::encode(signature.to_bytes()),"published":false,"shared":false}));
                 self.index = 0;
+                self.route = "result";
                 self.persist()?;
                 return Ok("finish");
             }
             "older" => self.index = (self.index + 1).min(self.list.len().saturating_sub(1)),
             "newer" => self.index = self.index.saturating_sub(1),
-            "submit" | "withdraw" | "remove" | "poster" => {
+            "submit" | "share" | "withdraw" | "remove" | "poster" => {
                 let i = self.index;
                 let rec = self.list.get(i).ok_or("没有成绩")?.clone();
                 let mut proof = rec["proof"].clone();
@@ -277,7 +282,12 @@ impl Session {
                     poster::write(&self.dir, strv(&self.account, "login"), &rec)?;
                     return Ok("poster");
                 }
-                if op == "submit" && rec["published"] == false && rec["removed"] != true {
+                let attach = op == "share"
+                    && rec["published"] == true
+                    && rec["shared"] != true
+                    && m["profile"].is_object();
+                if rec["removed"] != true && (attach || op == "submit" && rec["published"] == false)
+                {
                     use p256::ecdsa::signature::Verifier;
                     self.secret.verifying_key().verify(
                         proof.to_string().as_bytes(),
@@ -292,10 +302,17 @@ impl Session {
                     if share {
                         payload["profile"] = m["profile"].clone()
                     }
-                    self.post("submit", payload)?;
+                    self.post(op, payload)?;
                     self.list[i]["published"] = json!(true);
                     self.list[i]["shared"] = json!(share);
-                    self.notice = "成绩已上传".into();
+                    self.notice = if attach {
+                        "配置已上传"
+                    } else if share {
+                        "成绩和配置已上传"
+                    } else {
+                        "成绩已上传"
+                    }
+                    .into();
                 } else if matches!(op, "remove" | "withdraw") && rec["published"] == true {
                     self.post(op, json!({"run":proof["run"]}))?;
                     self.list[i]["shared"] = json!(false);
@@ -325,6 +342,7 @@ fn main() -> Result<()> {
         match strv(&m, "do") {
             "quit" => break,
             "config" => s.view("ready")?,
+            "ui_action" if s.navigate(&m) => s.view("updated")?,
             "race" => match s.command(&m) {
                 Ok("waiting") => {}
                 Ok(ev) => s.view(ev)?,
