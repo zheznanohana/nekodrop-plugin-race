@@ -19,6 +19,51 @@ fn strv<'a>(v: &'a V, k: &str) -> &'a str {
 fn hash(s: &str) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))
 }
+const SAMPLE_BYTES: u64 = 1_000_000_000;
+
+// Match the board's evidence rules before signing a local score. Only file bytes
+// belong in the trace; archive progress cannot be repaired by clamping it here.
+fn verify_trace(m: &V) -> Result<()> {
+    let trace = m["trace"].as_array().ok_or("缺少竞速进度记录")?;
+    if !(4..=14).contains(&trace.len()) {
+        return Err("竞速进度记录不完整".into());
+    }
+    let mut last = (0, 0);
+    for (i, event) in trace.iter().enumerate() {
+        let expected = match i {
+            0 => "armed",
+            1 => "bound",
+            2 => "start",
+            _ if i + 1 == trace.len() => "done",
+            _ => "progress",
+        };
+        let Some([kind, bytes, time]) = event.as_array().map(Vec::as_slice) else {
+            return Err("竞速进度记录格式错误".into());
+        };
+        let n = bytes.as_u64().ok_or("缺少文件字节数")?;
+        let t = time.as_u64().ok_or("缺少计时数据")?;
+        if kind != expected || (i < 3 && (n, t) != (0, 0)) || t < last.1 {
+            return Err("竞速事件顺序或计时异常，请重新测试".into());
+        }
+        if n < last.0 || n > SAMPLE_BYTES || (expected == "progress" && n == last.0) {
+            return Err(format!(
+                "竞速文件进度异常：上次 {} 字节，本次 {n} 字节，请重新测试",
+                last.0
+            )
+            .into());
+        }
+        last = (n, t);
+    }
+    if last.0 != SAMPLE_BYTES || m["us"] != last.1 {
+        return Err("竞速完成记录与文件大小或耗时不符，请重新测试".into());
+    }
+    let chain = hash(&json!([m["run"], m["transfer"], trace]).to_string());
+    if m["chain"] != chain {
+        return Err("竞速进度校验失败，请重新测试".into());
+    }
+    Ok(())
+}
+
 fn read(p: &Path) -> V {
     fs::read(p)
         .ok()
@@ -205,11 +250,12 @@ impl Session {
                     || m["dir"] != t["dir"]
                     || m["protocol"] != t["protocol"]
                     || m["card"] != t["card"]
-                    || m["bytes"] != 1_000_000_000u64
+                    || m["bytes"] != SAMPLE_BYTES
                     || m["us"].as_u64().unwrap_or_default() < 100000
                 {
                     return Err("本次传输不符合计分规则".into());
                 }
+                verify_trace(m)?;
                 let proof = json!({"run":t["run"],"dir":t["dir"],"hash":t["hash"],"player":self.account["player"],"transfer":m["transfer"],"chain":m["chain"],"trace":m["trace"],"us":m["us"],"bytes":m["bytes"],"protocol":m["protocol"],"card":m["card"]});
                 // Seal the measurement immediately, not when the user later chooses to publish it.
                 let signature: Signature = self.secret.sign(proof.to_string().as_bytes());
@@ -308,7 +354,59 @@ mod tests {
         message["op"] = json!("finish");
         message["bytes"] = json!(1000000000);
         message["us"] = json!(12000000);
+        message["transfer"] = json!("c".repeat(64));
+        message["trace"] = json!([
+            ["armed", 0, 0],
+            ["bound", 0, 0],
+            ["start", 0, 0],
+            ["progress", 500000000, 6000000],
+            ["progress", SAMPLE_BYTES, 11900000],
+            ["done", SAMPLE_BYTES, 12000000]
+        ]);
+        seal_trace(&mut message);
         Ok((dir, s, message))
+    }
+    fn seal_trace(m: &mut V) {
+        m["chain"] = json!(hash(
+            &json!([m["run"], m["transfer"], m["trace"]]).to_string()
+        ));
+    }
+    #[test]
+    fn airdrop_file_bytes_not_archive_padding() -> Result<()> {
+        let (_dir, mut s, mut msg) = fixture()?;
+        s.active["protocol"] = json!("airdrop");
+        msg["protocol"] = json!("airdrop");
+        let active = s.active.clone();
+        let mut padded = msg.clone();
+        padded["trace"][4][1] = json!(SAMPLE_BYTES + 512);
+        seal_trace(&mut padded);
+        assert!(s.command(&padded).is_err());
+        assert!(s.list.is_empty());
+        s.active = active;
+        assert_eq!(s.command(&msg)?, "finish");
+        assert_eq!(s.list.len(), 1);
+        Ok(())
+    }
+    #[test]
+    fn reject_bad_evidence_before_signing() -> Result<()> {
+        for (i, bad) in [
+            (0, json!(["armed", 1, 0])),
+            (2, json!(["done", 0, 0])),
+            (4, json!(["progress", 499999999, 9000000])),
+            (4, json!(["progress", 500000000, 9000000])),
+            (4, json!(["progress", 700000000, 1000])),
+            (5, json!(["done", SAMPLE_BYTES, 12000001])),
+            (5, json!(["done", SAMPLE_BYTES - 1, 12000000])),
+        ] {
+            let (_tmp, mut s, mut msg) = fixture()?;
+            msg["trace"][i] = bad;
+            seal_trace(&mut msg);
+            assert!(s.command(&msg).is_err() && s.list.is_empty());
+        }
+        let (_tmp, mut s, mut msg) = fixture()?;
+        msg["trace"][3][1] = json!(400000000);
+        assert!(s.command(&msg).is_err() && s.list.is_empty());
+        Ok(())
     }
     #[test]
     fn reject_mismatch() -> Result<()> {
