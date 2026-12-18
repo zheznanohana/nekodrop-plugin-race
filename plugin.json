@@ -4,15 +4,31 @@
   "kind": "integration",
   "category": "tool",
   "publisher": "zheznanohana",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minNekodrop": "3.4.2",
   "name": {
     "zh-CN": "竞速",
-    "en": "Race"
+    "en": "Race",
+    "zh": "竞速",
+    "zh-Hant": "競速",
+    "ja": "レース",
+    "ko": "레이스",
+    "es": "Carrera",
+    "fr": "Course",
+    "ru": "Гонка",
+    "uk": "Перегони"
   },
   "description": {
     "zh-CN": "生成 1 GB 竞速文件，测量发送和接收速度，自选是否公开成绩与调优配置。",
-    "en": "Generate a 1 GB sample, time transfers and choose what to share."
+    "en": "Generate a 1 GB sample, time transfers and choose what to share.",
+    "zh": "生成 1 GB 竞速文件，测量发送和接收速度，自选是否公开成绩与调优配置。",
+    "zh-Hant": "產生 1 GB 競速檔案，測量傳送與接收速度，自選是否公開成績與調校設定。",
+    "ja": "1 GB のファイルで送受信速度を計測し、結果や設定の公開を選択できます。",
+    "ko": "1 GB 파일로 송수신 속도를 측정하고 결과와 설정을 선택적으로 공유하세요.",
+    "es": "Mide la velocidad de envío y recepción con un archivo de 1 GB y elige qué compartir.",
+    "fr": "Mesurez les débits d’envoi et de réception avec un fichier de 1 Go et choisissez les données à publier.",
+    "ru": "Измеряйте скорость передачи файла объёмом 1 ГБ и выбирайте, чем поделиться.",
+    "uk": "Вимірюйте швидкість передавання файлу обсягом 1 ГБ і вибирайте, чим ділитися."
   },
   "homepage": "https://github.com/zheznanohana/nekodrop-plugin-race",
   "permissions": [
